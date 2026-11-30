@@ -29,15 +29,18 @@ internal sealed class MainForm : Form
     private readonly Button learnButton = new();
     private readonly Button saveButton = new();
     private readonly Button removeButton = new();
+    private readonly ComboBox pressMode = new();
     private readonly System.Windows.Forms.Timer pollTimer = new();
     private readonly Dictionary<string, string> mappings = new();
     private readonly Dictionary<string, bool> previous = new();
     private readonly HashSet<string> heldKeys = new();
-    private readonly HashSet<string> activeInputs = new();
+    private readonly Dictionary<string, DateTime> pendingKeyUps = new();
     private readonly string configPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "JoystickTeclado", "config.json");
     private string selectedKey = "SPACE";
+    private bool quickPressMode;
+    private string ModePath => configPath + ".mode";
     private bool learning;
     private DateTime lastLearned = DateTime.MinValue;
 
@@ -115,6 +118,20 @@ internal sealed class MainForm : Form
         learnButton.FlatStyle = FlatStyle.Flat;
         learnButton.Click += (_, _) => StartLearning();
         left.Controls.Add(learnButton);
+        var modeLabel = new Label { Text = "MODO DE TECLA:", Dock = DockStyle.Top, Height = 28, ForeColor = Color.FromArgb(140, 215, 255), Padding = new Padding(0, 8, 0, 0) };
+        left.Controls.Add(modeLabel);
+        pressMode.Dock = DockStyle.Top;
+        pressMode.DropDownStyle = ComboBoxStyle.DropDownList;
+        pressMode.Items.Add("Mantener presionada");
+        pressMode.Items.Add("Pulsación rápida");
+        pressMode.SelectedIndexChanged += (_, _) =>
+        {
+            bool nextQuickMode = pressMode.SelectedIndex == 1;
+            if (nextQuickMode == quickPressMode) return;
+            ReleaseAllHeldKeys();
+            quickPressMode = nextQuickMode;
+        };
+        left.Controls.Add(pressMode);
         bottom.Controls.Add(left, 0, 0);
 
         var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
@@ -145,6 +162,7 @@ internal sealed class MainForm : Form
         root.Controls.Add(footer, 0, 4);
 
         LoadMappings();
+        pressMode.SelectedIndex = quickPressMode ? 1 : 0;
         RefreshMappings();
         pollTimer.Interval = 25;
         pollTimer.Tick += (_, _) => PollControllers();
@@ -190,14 +208,32 @@ internal sealed class MainForm : Form
             }
         }
 
+        foreach (var item in pendingKeyUps.Where(x => DateTime.UtcNow >= x.Value).ToList())
+        {
+            SendKey(KeyCode(item.Key), true);
+            pendingKeyUps.Remove(item.Key);
+        }
+
         foreach (var pair in mappings)
         {
             bool isDown = current.Contains(pair.Value);
-            bool wasDown = heldKeys.Contains(pair.Key);
+            bool wasDown = previous.GetValueOrDefault(pair.Value);
             ushort vk = KeyCode(pair.Key);
-            if (isDown && !wasDown) SendKey(vk, false);
-            if (!isDown && wasDown) SendKey(vk, true);
-            if (isDown) heldKeys.Add(pair.Key); else heldKeys.Remove(pair.Key);
+            if (quickPressMode)
+            {
+                if (isDown && !wasDown && !pendingKeyUps.ContainsKey(pair.Key))
+                {
+                    SendKey(vk, false);
+                    pendingKeyUps[pair.Key] = DateTime.UtcNow.AddMilliseconds(65);
+                }
+            }
+            else
+            {
+                bool wasHeld = heldKeys.Contains(pair.Key);
+                if (isDown && !wasHeld) SendKey(vk, false);
+                if (!isDown && wasHeld) SendKey(vk, true);
+                if (isDown) heldKeys.Add(pair.Key); else heldKeys.Remove(pair.Key);
+            }
         }
 
         previous.Clear();
@@ -278,6 +314,7 @@ internal sealed class MainForm : Form
         {
             Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
             File.WriteAllText(configPath, JsonSerializer.Serialize(mappings, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(ModePath, quickPressMode ? "quick" : "hold");
             MessageBox.Show("Configuración guardada. ¡Ya puedes usar tu joystick!", "Listo", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex) { MessageBox.Show("No se pudo guardar: " + ex.Message); }
@@ -294,6 +331,16 @@ internal sealed class MainForm : Form
             }
         }
         catch { }
+        try { quickPressMode = File.Exists(ModePath) && File.ReadAllText(ModePath).Trim().Equals("quick", StringComparison.OrdinalIgnoreCase); }
+        catch { quickPressMode = false; }
+    }
+
+    private void ReleaseAllHeldKeys()
+    {
+        foreach (var key in heldKeys) SendKey(KeyCode(key), true);
+        heldKeys.Clear();
+        foreach (var key in pendingKeyUps.Keys.ToList()) SendKey(KeyCode(key), true);
+        pendingKeyUps.Clear();
     }
 
     private static ushort KeyCode(string name) => Keys.FirstOrDefault(k => k.Name == name).Vk;
@@ -306,7 +353,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        foreach (var key in heldKeys) SendKey(KeyCode(key), true);
+        ReleaseAllHeldKeys();
         base.OnFormClosing(e);
     }
 
