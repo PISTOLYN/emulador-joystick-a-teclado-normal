@@ -41,3 +41,5 @@ jobs:
           name: JoystickATeclado-${{ matrix.runtime }}
           path: JoystickATeclado-${{ matrix.runtime }}.zip
           if-no-files-found: error
+
+# Reconstrucción con los modos de pulsación.
