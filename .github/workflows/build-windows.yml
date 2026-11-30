@@ -1,0 +1,27 @@
+name: Compilar para Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - '.github/workflows/**'
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        runtime: [win-x64, win-x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publicar ejecutable portable
+        run: dotnet publish src/JoystickTeclado/JoystickTeclado.csproj -c Release -r ${{ matrix.runtime }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish/${{ matrix.runtime }}
+      - name: Comprimir
+        run: Compress-Archive -Path publish/${{ matrix.runtime }}/* -DestinationPath JoystickATeclado-${{ matrix.runtime }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JoystickATeclado-${{ matrix.runtime }}
+          path: JoystickATeclado-${{ matrix.runtime }}.zip
