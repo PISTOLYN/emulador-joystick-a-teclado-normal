@@ -6,16 +6,17 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace JoystickTeclado;
 
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(args.Contains("--background", StringComparer.OrdinalIgnoreCase)));
     }
 }
 
@@ -30,6 +31,11 @@ internal sealed class MainForm : Form
     private readonly Button saveButton = new();
     private readonly Button removeButton = new();
     private readonly ComboBox pressMode = new();
+    private readonly CheckBox startWithWindows = new();
+    private readonly NotifyIcon trayIcon = new();
+    private bool exitRequested;
+    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "JoystickATeclado";
     private readonly System.Windows.Forms.Timer pollTimer = new();
     private readonly Dictionary<string, string> mappings = new();
     private readonly Dictionary<string, bool> previous = new();
@@ -42,6 +48,7 @@ internal sealed class MainForm : Form
     private bool quickPressMode;
     private string ModePath => configPath + ".mode";
     private bool learning;
+    private readonly bool startHidden;
     private DateTime lastLearned = DateTime.MinValue;
 
     private static readonly (string Name, ushort Vk, int Width)[] Keys =
@@ -53,8 +60,9 @@ internal sealed class MainForm : Form
         ("CTRL",0x11,65),("ALT",0x12,65),("SPACE",0x20,290)
     };
 
-    public MainForm()
+    public MainForm(bool startHidden)
     {
+        this.startHidden = startHidden;
         Text = "Joystick a Teclado";
         MinimumSize = new Size(790, 540);
         Size = new Size(920, 650);
@@ -132,6 +140,13 @@ internal sealed class MainForm : Form
             quickPressMode = nextQuickMode;
         };
         left.Controls.Add(pressMode);
+        startWithWindows.Text = "Iniciar con Windows (segundo plano)";
+        startWithWindows.Dock = DockStyle.Top;
+        startWithWindows.Height = 32;
+        startWithWindows.ForeColor = Color.Gainsboro;
+        startWithWindows.Checked = IsStartupEnabled();
+        startWithWindows.CheckedChanged += (_, _) => SetStartup(startWithWindows.Checked);
+        left.Controls.Add(startWithWindows);
         bottom.Controls.Add(left, 0, 0);
 
         var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
@@ -162,11 +177,56 @@ internal sealed class MainForm : Form
         root.Controls.Add(footer, 0, 4);
 
         LoadMappings();
+        var trayMenu = new ContextMenuStrip();
+        trayMenu.Items.Add("Abrir configuración", null, (_, _) => ShowWindow());
+        trayMenu.Items.Add("Salir", null, (_, _) => { exitRequested = true; trayIcon.Visible = false; Close(); });
+        trayIcon.Text = "Joystick a Teclado";
+        trayIcon.Icon = SystemIcons.Application;
+        trayIcon.ContextMenuStrip = trayMenu;
+        trayIcon.DoubleClick += (_, _) => ShowWindow();
+        trayIcon.Visible = true;
+        Shown += (_, _) => { if (this.startHidden) Hide(); };
+        FormClosing += (_, e) =>
+        {
+            if (!exitRequested && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                trayIcon.ShowBalloonTip(1800, "Joystick a Teclado", "Sigue funcionando en segundo plano. Usa el icono junto al reloj para abrirlo o salir.", ToolTipIcon.Info);
+            }
+        };
         pressMode.SelectedIndex = quickPressMode ? 1 : 0;
         RefreshMappings();
         pollTimer.Interval = 25;
         pollTimer.Tick += (_, _) => PollControllers();
         pollTimer.Start();
+    }
+
+    private void ShowWindow()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private static bool IsStartupEnabled()
+    {
+        try { using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false); return key?.GetValue(RunValueName) is string; }
+        catch { return false; }
+    }
+
+    private void SetStartup(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true) ?? Registry.CurrentUser.CreateSubKey(RunKeyPath);
+            if (enabled) key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --background");
+            else key.DeleteValue(RunValueName, false);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("No se pudo cambiar el inicio automático: " + ex.Message, "Joystick a Teclado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void SelectKey(string key)
@@ -353,7 +413,12 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        ReleaseAllHeldKeys();
+        if (exitRequested || e.CloseReason != CloseReason.UserClosing)
+        {
+            ReleaseAllHeldKeys();
+            trayIcon.Visible = false;
+            trayIcon.Dispose();
+        }
         base.OnFormClosing(e);
     }
 
