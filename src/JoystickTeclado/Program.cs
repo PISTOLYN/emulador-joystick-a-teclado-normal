@@ -172,13 +172,13 @@ internal sealed class MainForm : Form
     private void PollControllers()
     {
         var current = ReadControllerInputs();
-        bool connected = current.Count > 0;
-        status.Text = connected ? "● Joystick conectado — " + current.Select(x => x.Split(':')[0]).Distinct().Count() + " dispositivo(s)" : "● Conecta tu joystick USB";
+        bool connected = current.Any(x => x.EndsWith(":__CONNECTED"));
+        status.Text = connected ? "● Joystick conectado — " + current.Where(x => x.EndsWith(":__CONNECTED")).Select(x => x.Split(':')[0]).Distinct().Count() + " dispositivo(s)" : "● Conecta tu joystick USB";
         status.ForeColor = connected ? Color.LightGreen : Color.Gold;
 
         if (learning && DateTime.Now - lastLearned > TimeSpan.FromMilliseconds(350))
         {
-            var pressed = current.FirstOrDefault(x => !previous.GetValueOrDefault(x));
+            var pressed = current.FirstOrDefault(x => !x.EndsWith(":__CONNECTED") && !previous.GetValueOrDefault(x));
             if (pressed != null)
             {
                 mappings[selectedKey] = pressed;
@@ -213,6 +213,7 @@ internal sealed class MainForm : Form
             {
                 if (XInputGetState(i, out var state) == 0)
                 {
+                    found.Add($"Xbox {i + 1}:__CONNECTED");
                     ushort buttons = state.Gamepad.Buttons;
                     for (int bit = 0; bit < 16; bit++)
                         if ((buttons & (1 << bit)) != 0) found.Add($"Xbox {i + 1}:Botón {bit + 1}");
@@ -236,6 +237,11 @@ internal sealed class MainForm : Form
         {
             var info = new JOYINFOEX { dwSize = (uint)Marshal.SizeOf<JOYINFOEX>(), dwFlags = 0xFF };
             if (joyGetPosEx(i, ref info) != 0) continue;
+            found.Add($"Joystick {i + 1}:__CONNECTED");
+            if (info.dwXpos < 16000) found.Add($"Joystick {i + 1}:Eje X ←");
+            if (info.dwXpos > 49000) found.Add($"Joystick {i + 1}:Eje X →");
+            if (info.dwYpos < 16000) found.Add($"Joystick {i + 1}:Eje Y ↑");
+            if (info.dwYpos > 49000) found.Add($"Joystick {i + 1}:Eje Y ↓");
             for (int bit = 0; bit < 32; bit++)
                 if ((info.dwButtons & (1u << bit)) != 0) found.Add($"Joystick {i + 1}:Botón {bit + 1}");
             if (info.dwPOV != 0xFFFF)
