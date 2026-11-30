@@ -19,9 +19,25 @@ jobs:
           dotnet-version: 8.0.x
       - name: Publicar ejecutable portable
         run: dotnet publish src/JoystickTeclado/JoystickTeclado.csproj -c Release -r ${{ matrix.runtime }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish/${{ matrix.runtime }}
-      - name: Comprimir
-        run: Compress-Archive -Path publish/${{ matrix.runtime }}/* -DestinationPath JoystickATeclado-${{ matrix.runtime }}.zip
+      - name: Preparar paquete limpio
+        shell: pwsh
+        run: |
+          $package = "JoystickATeclado-${{ matrix.runtime }}"
+          New-Item -ItemType Directory -Force -Path "paquete/$package" | Out-Null
+          Copy-Item -Path "publish/${{ matrix.runtime }}/*" -Destination "paquete/$package" -Recurse -Force
+          @"
+          JOYSTICK A TECLADO - ${{ matrix.runtime }}
+
+          1. Cierra cualquier versión anterior del programa.
+          2. Extrae esta carpeta completa en una ubicación nueva, por ejemplo el Escritorio.
+          3. Abre JoystickATeclado.exe.
+          4. Si Windows pregunta, confirma que deseas ejecutar la aplicación.
+
+          No extraigas encima de una versión que ya esté abierta.
+          "@ | Set-Content -Path "paquete/$package/LEEME.txt" -Encoding UTF8
+          Compress-Archive -Path "paquete/$package" -DestinationPath "$package.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
           name: JoystickATeclado-${{ matrix.runtime }}
           path: JoystickATeclado-${{ matrix.runtime }}.zip
+          if-no-files-found: error
