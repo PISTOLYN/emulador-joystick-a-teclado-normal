@@ -268,9 +268,13 @@ internal sealed class MainForm : Form
             }
         }
 
+        // Reunir todos los cambios del ciclo y enviarlos juntos. Así Windows
+        // recibe las dos (o más) teclas en el mismo lote cuando se pulsan botones a la vez.
+        var keyEvents = new List<INPUT>();
+
         foreach (var item in pendingKeyUps.Where(x => DateTime.UtcNow >= x.Value).ToList())
         {
-            SendKey(KeyCode(item.Key), true);
+            keyEvents.Add(CreateKeyInput(KeyCode(item.Key), true));
             pendingKeyUps.Remove(item.Key);
         }
 
@@ -279,22 +283,27 @@ internal sealed class MainForm : Form
             bool isDown = current.Contains(pair.Value);
             bool wasDown = previous.GetValueOrDefault(pair.Value);
             ushort vk = KeyCode(pair.Key);
+            if (vk == 0) continue;
+
             if (quickPressMode)
             {
                 if (isDown && !wasDown && !pendingKeyUps.ContainsKey(pair.Key))
                 {
-                    SendKey(vk, false);
+                    keyEvents.Add(CreateKeyInput(vk, false));
                     pendingKeyUps[pair.Key] = DateTime.UtcNow.AddMilliseconds(65);
                 }
             }
             else
             {
                 bool wasHeld = heldKeys.Contains(pair.Key);
-                if (isDown && !wasHeld) SendKey(vk, false);
-                if (!isDown && wasHeld) SendKey(vk, true);
+                if (isDown && !wasHeld) keyEvents.Add(CreateKeyInput(vk, false));
+                if (!isDown && wasHeld) keyEvents.Add(CreateKeyInput(vk, true));
                 if (isDown) heldKeys.Add(pair.Key); else heldKeys.Remove(pair.Key);
             }
         }
+
+        if (keyEvents.Count > 0)
+            SendInput((uint)keyEvents.Count, keyEvents.ToArray(), Marshal.SizeOf<INPUT>());
 
         previous.Clear();
         foreach (var input in current) previous[input] = true;
@@ -405,10 +414,15 @@ internal sealed class MainForm : Form
 
     private static ushort KeyCode(string name) => Keys.FirstOrDefault(k => k.Name == name).Vk;
 
+    private static INPUT CreateKeyInput(ushort vk, bool up)
+    {
+        return new INPUT { type = 1, U = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 0x0002u : 0u } } };
+    }
+
     private static void SendKey(ushort vk, bool up)
     {
-        var input = new INPUT { type = 1, U = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 0x0002u : 0u } } };
-        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+        if (vk == 0) return;
+        SendInput(1, new[] { CreateKeyInput(vk, up) }, Marshal.SizeOf<INPUT>());
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
