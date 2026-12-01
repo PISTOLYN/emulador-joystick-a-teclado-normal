@@ -259,12 +259,26 @@ internal sealed class MainForm : Form
             var pressed = current.FirstOrDefault(x => !x.EndsWith(":__CONNECTED") && !previous.GetValueOrDefault(x));
             if (pressed != null)
             {
-                mappings[selectedKey] = pressed;
+                // Un mismo botón físico no debe controlar dos teclas distintas.
+                var alreadyUsedBy = mappings.FirstOrDefault(x =>
+                    x.Key != selectedKey &&
+                    string.Equals(x.Value, pressed, StringComparison.OrdinalIgnoreCase));
+
                 learning = false;
                 learnButton.Text = "ASIGNAR BOTÓN DEL JOYSTICK";
                 learnButton.BackColor = Color.FromArgb(0, 135, 190);
-                instruction.Text = "Asignado correctamente. Puedes configurar otra tecla.";
-                RefreshMappings();
+
+                if (!string.IsNullOrEmpty(alreadyUsedBy.Key))
+                {
+                    instruction.Text = $"Ese control ya está asignado a {alreadyUsedBy.Key}. Usa otro botón físico.";
+                    System.Media.SystemSounds.Exclamation.Play();
+                }
+                else
+                {
+                    mappings[selectedKey] = pressed;
+                    instruction.Text = "Asignado correctamente. Puedes configurar otra tecla.";
+                    RefreshMappings();
+                }
             }
         }
 
@@ -379,6 +393,19 @@ internal sealed class MainForm : Form
 
     private void SaveMappings()
     {
+        var duplicateInput = mappings
+            .GroupBy(x => x.Value, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(g => g.Select(x => x.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+        if (duplicateInput != null)
+        {
+            MessageBox.Show(
+                $"El control «{duplicateInput.Key}» está asignado a varias teclas: {string.Join(", ", duplicateInput.Select(x => x.Key))}. Asigna un botón físico diferente a cada tecla.",
+                "Asignación duplicada",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
