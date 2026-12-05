@@ -152,14 +152,21 @@ internal sealed class MainForm : Form
         left.Controls.Add(startWithWindows);
         bottom.Controls.Add(left, 0, 0);
 
-        var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
-        var listTitle = new Label { Text = "ASIGNACIONES GUARDADAS", Dock = DockStyle.Top, Height = 28, ForeColor = Color.FromArgb(140, 215, 255) };
-        right.Controls.Add(listTitle);
+        var right = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0), ColumnCount = 1, RowCount = 3 };
+        right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+
+        var listTitle = new Label { Text = "ASIGNACIONES GUARDADAS", Dock = DockStyle.Fill, ForeColor = Color.FromArgb(140, 215, 255), TextAlign = ContentAlignment.MiddleLeft };
+        right.Controls.Add(listTitle, 0, 0);
+
         mappingsList.Dock = DockStyle.Fill;
         mappingsList.BackColor = Color.FromArgb(29, 39, 55);
         mappingsList.ForeColor = Color.White;
-        right.Controls.Add(mappingsList);
-        var removePanel = new Panel { Dock = DockStyle.Bottom, Height = 40 };
+        right.Controls.Add(mappingsList, 0, 1);
+
+        var removePanel = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0, 8, 0, 0) };
         removeButton.Text = "Quitar asignación";
         removeButton.Dock = DockStyle.Left;
         removeButton.Width = 145;
@@ -173,7 +180,7 @@ internal sealed class MainForm : Form
         saveButton.Click += (_, _) => SaveMappings();
         removePanel.Controls.Add(removeButton);
         removePanel.Controls.Add(saveButton);
-        right.Controls.Add(removePanel);
+        right.Controls.Add(removePanel, 0, 2);
         bottom.Controls.Add(right, 1, 0);
 
         var footer = new Label { Text = "Selecciona una tecla, asigna un botón y guarda. ¡Listo!", Dock = DockStyle.Fill, ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleLeft };
