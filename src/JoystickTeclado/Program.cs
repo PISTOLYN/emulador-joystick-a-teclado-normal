@@ -48,8 +48,8 @@ internal sealed class MainForm : Form
     private bool quickPressMode;
     private string ModePath => configPath + ".mode";
     private bool learning;
+    private bool waitingForNeutral;
     private readonly bool startHidden;
-    private DateTime lastLearned = DateTime.MinValue;
 
     private static readonly (string Name, ushort Vk, int Width)[] Keys =
     {
@@ -240,11 +240,10 @@ internal sealed class MainForm : Form
     private void StartLearning()
     {
         learning = true;
-        lastLearned = DateTime.Now;
-        learnButton.Text = "PRESIONA UN BOTÓN...";
+        waitingForNeutral = true;
+        learnButton.Text = "SUELTA LOS BOTONES...";
         learnButton.BackColor = Color.FromArgb(190, 105, 20);
-        instruction.Text = "Ahora presiona el botón del joystick que quieres asignar.";
-        previous.Clear();
+        instruction.Text = "Suelta todos los botones del joystick. Después presiona solamente el que quieres asignar.";
     }
 
     private void PollControllers()
@@ -254,30 +253,59 @@ internal sealed class MainForm : Form
         status.Text = connected ? "● Joystick conectado — " + current.Where(x => x.EndsWith(":__CONNECTED")).Select(x => x.Split(':')[0]).Distinct().Count() + " dispositivo(s)" : "● Conecta tu joystick USB";
         status.ForeColor = connected ? Color.LightGreen : Color.Gold;
 
-        if (learning && DateTime.Now - lastLearned > TimeSpan.FromMilliseconds(350))
+        if (learning)
         {
-            var pressed = current.FirstOrDefault(x => !x.EndsWith(":__CONNECTED") && !previous.GetValueOrDefault(x));
-            if (pressed != null)
+            var activeInputs = current.Where(x => !x.EndsWith(":__CONNECTED")).ToList();
+
+            // No iniciar el aprendizaje con un botón que ya estaba presionado.
+            // Primero se exige que el mando esté en reposo y después se detecta
+            // únicamente el flanco de una pulsación nueva.
+            if (waitingForNeutral)
             {
-                // Un mismo botón físico no debe controlar dos teclas distintas.
-                var alreadyUsedBy = mappings.FirstOrDefault(x =>
-                    x.Key != selectedKey &&
-                    string.Equals(x.Value, pressed, StringComparison.OrdinalIgnoreCase));
-
-                learning = false;
-                learnButton.Text = "ASIGNAR BOTÓN DEL JOYSTICK";
-                learnButton.BackColor = Color.FromArgb(0, 135, 190);
-
-                if (!string.IsNullOrEmpty(alreadyUsedBy.Key))
+                if (activeInputs.Count == 0)
                 {
-                    instruction.Text = $"Ese control ya está asignado a {alreadyUsedBy.Key}. Usa otro botón físico.";
-                    System.Media.SystemSounds.Exclamation.Play();
+                    waitingForNeutral = false;
+                    instruction.Text = "Listo. Ahora presiona solamente el botón que quieres asignar.";
+                    learnButton.Text = "PRESIONA UN BOTÓN...";
                 }
-                else
+            }
+            else
+            {
+                var newlyPressed = activeInputs
+                    .Where(x => !previous.GetValueOrDefault(x))
+                    .ToList();
+
+                if (newlyPressed.Count > 1)
                 {
-                    mappings[selectedKey] = pressed;
-                    instruction.Text = "Asignado correctamente. Puedes configurar otra tecla.";
-                    RefreshMappings();
+                    instruction.Text = "Detecté varios controles a la vez. Suéltalos y presiona solamente uno.";
+                    waitingForNeutral = true;
+                    learnButton.Text = "SUELTA LOS BOTONES...";
+                }
+                else if (newlyPressed.Count == 1)
+                {
+                    string pressed = newlyPressed[0];
+
+                    // Un mismo botón físico no debe controlar dos teclas distintas.
+                    var alreadyUsedBy = mappings.FirstOrDefault(x =>
+                        x.Key != selectedKey &&
+                        string.Equals(x.Value, pressed, StringComparison.OrdinalIgnoreCase));
+
+                    learning = false;
+                    waitingForNeutral = false;
+                    learnButton.Text = "ASIGNAR BOTÓN DEL JOYSTICK";
+                    learnButton.BackColor = Color.FromArgb(0, 135, 190);
+
+                    if (!string.IsNullOrEmpty(alreadyUsedBy.Key))
+                    {
+                        instruction.Text = $"Ese control ya está asignado a {alreadyUsedBy.Key}. Usa otro botón físico.";
+                        System.Media.SystemSounds.Exclamation.Play();
+                    }
+                    else
+                    {
+                        mappings[selectedKey] = pressed;
+                        instruction.Text = $"Asignado correctamente: {pressed}. Puedes configurar otra tecla.";
+                        RefreshMappings();
+                    }
                 }
             }
         }
